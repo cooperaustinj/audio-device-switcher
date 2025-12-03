@@ -267,16 +267,16 @@ class AudioDeviceManager: ObservableObject {
         guard let audioDeviceID = getAudioDeviceID(uid: deviceID) else {
             return false
         }
-        
+
         var propertyAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultOutputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        
+
         var deviceID = audioDeviceID
         let dataSize: UInt32 = UInt32(MemoryLayout<AudioDeviceID>.size)
-        
+
         let status = AudioObjectSetPropertyData(
             AudioObjectID(kAudioObjectSystemObject),
             &propertyAddress,
@@ -285,28 +285,31 @@ class AudioDeviceManager: ObservableObject {
             dataSize,
             &deviceID
         )
-        
+
         if status == noErr {
             updateCurrentDevices()
+            return true
+        } else {
+            print("❌ Failed to set output device. Error code: \(status)")
+            print("   Common causes: Permission denied, sandboxed app, invalid device")
+            return false
         }
-        
-        return status == noErr
     }
     
     func setInputDevice(deviceID: String) -> Bool {
         guard let audioDeviceID = getAudioDeviceID(uid: deviceID) else {
             return false
         }
-        
+
         var propertyAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        
+
         var deviceID = audioDeviceID
         let dataSize: UInt32 = UInt32(MemoryLayout<AudioDeviceID>.size)
-        
+
         let status = AudioObjectSetPropertyData(
             AudioObjectID(kAudioObjectSystemObject),
             &propertyAddress,
@@ -315,12 +318,15 @@ class AudioDeviceManager: ObservableObject {
             dataSize,
             &deviceID
         )
-        
+
         if status == noErr {
             updateCurrentDevices()
+            return true
+        } else {
+            print("❌ Failed to set input device. Error code: \(status)")
+            print("   Common causes: Permission denied, sandboxed app, invalid device")
+            return false
         }
-        
-        return status == noErr
     }
     
     private func getAudioDeviceID(uid: String) -> AudioDeviceID? {
@@ -412,14 +418,18 @@ class AudioDeviceManager: ObservableObject {
             }
             return noErr
         }
-        
-        AudioObjectAddPropertyListener(
+
+        let status = AudioObjectAddPropertyListener(
             systemObject,
             &propertyAddress,
             listener,
             nil
         )
-        
+
+        if status != noErr {
+            print("⚠️  Failed to add device list listener. Error: \(status)")
+        }
+
         propertyListeners.append(listener)
         
         // Monitor default output device changes
@@ -435,14 +445,18 @@ class AudioDeviceManager: ObservableObject {
             }
             return noErr
         }
-        
-        AudioObjectAddPropertyListener(
+
+        let outputStatus = AudioObjectAddPropertyListener(
             systemObject,
             &propertyAddress,
             outputListener,
             nil
         )
-        
+
+        if outputStatus != noErr {
+            print("⚠️  Failed to add output device listener. Error: \(outputStatus)")
+        }
+
         propertyListeners.append(outputListener)
         
         // Monitor default input device changes
@@ -458,14 +472,18 @@ class AudioDeviceManager: ObservableObject {
             }
             return noErr
         }
-        
-        AudioObjectAddPropertyListener(
+
+        let inputStatus = AudioObjectAddPropertyListener(
             systemObject,
             &propertyAddress,
             inputListener,
             nil
         )
-        
+
+        if inputStatus != noErr {
+            print("⚠️  Failed to add input device listener. Error: \(inputStatus)")
+        }
+
         propertyListeners.append(inputListener)
         
         // Subscribe to notifications
@@ -514,5 +532,6 @@ extension Notification.Name {
     static let audioDevicesChanged = Notification.Name("audioDevicesChanged")
     static let defaultOutputDeviceChanged = Notification.Name("defaultOutputDeviceChanged")
     static let defaultInputDeviceChanged = Notification.Name("defaultInputDeviceChanged")
+    static let devicePriorityChanged = Notification.Name("devicePriorityChanged")
 }
 

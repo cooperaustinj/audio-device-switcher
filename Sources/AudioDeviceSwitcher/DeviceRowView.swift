@@ -9,9 +9,8 @@ import SwiftUI
 
 struct DeviceRowView: View {
     let device: AudioDevice
-    let onHide: () -> Void
+    let onHide: (() -> Void)?
     let onDelete: () -> Void
-    let onUndelete: () -> Void
 
     @State private var isHovering = false
 
@@ -42,28 +41,19 @@ struct DeviceRowView: View {
                 Text(device.name)
                     .font(.system(size: 13))
                     .foregroundColor(textColor)
+                    .strikethrough(device.isHidden)
             }
 
             Spacer()
 
             // Status badges
             HStack(spacing: 6) {
-                if device.isDeleted {
-                    Text("Deleted")
-                        .font(.system(size: 10, weight: .medium))
+                if device.isHidden {
+                    Text("Ignored")
+                        .font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.15))
-                        .foregroundColor(.red)
-                        .cornerRadius(4)
-                }
-
-                if device.isHidden && !device.isDeleted {
-                    Text("Hidden")
-                        .font(.system(size: 10, weight: .medium))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.orange.opacity(0.15))
+                        .background(Color.orange.opacity(0.2))
                         .foregroundColor(.orange)
                         .cornerRadius(4)
                 }
@@ -79,56 +69,54 @@ struct DeviceRowView: View {
                 }
             }
 
-            // Action buttons (shown on hover or for disconnected devices)
-            if isHovering || !device.isConnected {
+            // Action buttons (shown on hover)
+            if isHovering {
                 HStack(spacing: 8) {
-                    if device.isDeleted {
-                        // Undelete button
-                        Button(action: onUndelete) {
-                            Image(systemName: "arrow.uturn.backward.circle")
-                                .font(.system(size: 14))
-                                .foregroundColor(.blue)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Restore device")
-                    } else {
-                        // Hide/Unhide button
+                    // Hide/Unhide button (only if onHide is provided)
+                    if let onHide = onHide {
                         Button(action: onHide) {
                             Image(systemName: device.isHidden ? "eye" : "eye.slash")
                                 .font(.system(size: 14))
                                 .foregroundColor(.secondary)
                         }
                         .buttonStyle(.plain)
-                        .help(device.isHidden ? "Unhide device" : "Hide device")
-
-                        // Delete button
-                        Button(action: onDelete) {
-                            Image(systemName: "trash")
-                                .font(.system(size: 14))
-                                .foregroundColor(.red)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Delete device")
+                        .help(device.isHidden ? "Enable device" : "Disable device")
                     }
+
+                    // Delete button
+                    Button(action: onDelete) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 14))
+                            .foregroundColor(.red)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove device from list")
                 }
                 .transition(.opacity)
             }
 
-            // Drag handle
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 14))
-                .foregroundColor(.secondary)
-                .opacity(isHovering ? 1.0 : 0.5)
+            // Drag handle (always shown on right side for enabled devices)
+            if !device.isHidden {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 14))
+                    .foregroundColor(.secondary.opacity(0.5))
+                    .frame(width: 16)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        .contentShape(Rectangle())
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(isHovering ? Color.gray.opacity(0.05) : Color.clear)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .stroke(isHovering ? Color.gray.opacity(0.2) : Color.clear, lineWidth: 1)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
         )
         .opacity(opacityValue)
         .onHover { hovering in
@@ -143,8 +131,6 @@ struct DeviceRowView: View {
     private var statusColor: Color {
         if !device.isConnected {
             return .gray
-        } else if device.isDeleted {
-            return .red
         } else if device.isHidden {
             return .orange
         } else {
@@ -153,7 +139,7 @@ struct DeviceRowView: View {
     }
 
     private var textColor: Color {
-        if device.isDeleted || !device.isConnected {
+        if !device.isConnected {
             return .secondary
         } else if device.isHidden {
             return .secondary
@@ -163,10 +149,8 @@ struct DeviceRowView: View {
     }
 
     private var opacityValue: Double {
-        if device.isDeleted {
+        if device.isHidden {
             return 0.5
-        } else if device.isHidden {
-            return 0.7
         } else {
             return 1.0
         }

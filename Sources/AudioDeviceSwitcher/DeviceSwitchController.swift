@@ -31,26 +31,35 @@ class DeviceSwitchController: ObservableObject {
                 self?.handleDeviceChange()
             }
             .store(in: &cancellables)
-        
+
         // Also listen to notification center for immediate updates
         NotificationCenter.default.publisher(for: .audioDevicesChanged)
             .sink { [weak self] _ in
                 self?.handleDeviceChange()
             }
             .store(in: &cancellables)
-        
+
         NotificationCenter.default.publisher(for: .defaultOutputDeviceChanged)
             .sink { [weak self] _ in
                 self?.handleOutputDeviceChange()
             }
             .store(in: &cancellables)
-        
+
         NotificationCenter.default.publisher(for: .defaultInputDeviceChanged)
             .sink { [weak self] _ in
                 self?.handleInputDeviceChange()
             }
             .store(in: &cancellables)
-        
+
+        // Listen for priority changes from settings
+        NotificationCenter.default.publisher(for: .devicePriorityChanged)
+            .sink { [weak self] notification in
+                if let deviceType = notification.object as? DeviceType {
+                    self?.handlePriorityChange(for: deviceType)
+                }
+            }
+            .store(in: &cancellables)
+
         // Initial switch check
         handleDeviceChange()
     }
@@ -92,15 +101,20 @@ class DeviceSwitchController: ObservableObject {
         // Check if current device matches priority
         enforcePriority(for: .input)
     }
-    
+
+    private func handlePriorityChange(for type: DeviceType) {
+        print("🔄 Priority changed for \(type) devices, switching to highest priority...")
+        switchToHighestPriorityDevice(type: type)
+    }
+
     // MARK: - Automatic Switching
     
     func switchToHighestPriorityDevice(type: DeviceType) {
         let allDevices = audioManager.getAllDevices(type: type)
 
-        // Update device history and handle reconnected deleted devices
+        // Update device history
         for device in allDevices {
-            priorityStore.handleReconnectedDevice(device)
+            priorityStore.updateDeviceHistory(device)
         }
 
         // Get highest priority available device
@@ -108,7 +122,7 @@ class DeviceSwitchController: ObservableObject {
             availableDevices: allDevices,
             for: type
         ) else {
-            // No available device found
+            print("No available \(type) device found")
             return
         }
 
@@ -119,12 +133,15 @@ class DeviceSwitchController: ObservableObject {
 
         // Only switch if different
         if currentDevice?.id != targetDevice.id {
+            print("Switching \(type) device from '\(currentDevice?.name ?? "none")' to '\(targetDevice.name)'")
             let success = type == .output
                 ? audioManager.setOutputDevice(deviceID: targetDevice.id)
                 : audioManager.setInputDevice(deviceID: targetDevice.id)
 
             if !success {
                 print("Failed to switch \(type) device to \(targetDevice.name)")
+            } else {
+                print("Successfully switched \(type) device to '\(targetDevice.name)'")
             }
         }
     }
@@ -141,13 +158,12 @@ class DeviceSwitchController: ObservableObject {
                 ? self.audioManager.currentOutputDevice
                 : self.audioManager.currentInputDevice
             
-            // If current device is hidden, deleted, or not highest priority, switch
+            // If current device is hidden or not highest priority, switch
             if let current = currentDevice {
                 let hiddenDevices = self.priorityStore.getHiddenDevices()
-                let deletedDevices = self.priorityStore.getDeletedDevices()
 
-                if hiddenDevices.contains(current.id) || deletedDevices.contains(current.id) {
-                    // Current device is hidden or deleted, switch away
+                if hiddenDevices.contains(current.id) {
+                    // Current device is disabled, switch away
                     self.switchToHighestPriorityDevice(type: type)
                     return
                 }

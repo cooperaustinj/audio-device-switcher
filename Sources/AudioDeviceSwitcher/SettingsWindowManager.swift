@@ -8,10 +8,18 @@
 import AppKit
 import SwiftUI
 
+class SettingsWindowDelegate: NSObject, NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        // Hide app from dock when window closes
+        NSApp.setActivationPolicy(.accessory)
+    }
+}
+
 class SettingsWindowManager {
     static let shared = SettingsWindowManager()
 
     private var windowController: NSWindowController?
+    private var windowDelegate: SettingsWindowDelegate?
     private weak var audioManager: AudioDeviceManager?
     private var priorityStore: DevicePriorityStore?
 
@@ -46,6 +54,11 @@ class SettingsWindowManager {
                     priorityStore: priorityStore
                 ))
 
+            // Set up delegate to detect window close
+            let delegate = SettingsWindowDelegate()
+            window.delegate = delegate
+            self.windowDelegate = delegate
+
             let controller = NSWindowController(window: window)
             windowController = controller
         } else {
@@ -66,5 +79,7 @@ class SettingsWindowManager {
 
     func closeWindow() {
         windowController?.close()
+        // Hide app from dock when window is closed programmatically
+        NSApp.setActivationPolicy(.accessory)
     }
 }
