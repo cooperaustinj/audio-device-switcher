@@ -223,9 +223,15 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Section header
             HStack {
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.primary)
+                HStack(spacing: 8) {
+                    Image(systemName: type == .output ? "speaker.wave.2.fill" : "mic.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(.secondary)
+
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.primary)
+                }
 
                 Spacer()
 

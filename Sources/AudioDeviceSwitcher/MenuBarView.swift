@@ -16,34 +16,22 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Current Output Device
-            HStack(spacing: 8) {
-                Image(systemName: "speaker.wave.2.fill")
-                    .font(.system(size: 14))
-                    .foregroundColor(Self.menuTextColor)
-
-                Text(audioManager.currentOutputDevice?.name ?? "No device")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundColor(Self.menuTextColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
+            Text(audioManager.currentOutputDevice?.name ?? "No device")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundColor(Self.menuTextColor)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
 
             // Current Input Device
-            HStack(spacing: 8) {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 14))
-                    .foregroundColor(Self.menuTextColor)
-
-                Text(audioManager.currentInputDevice?.name ?? "No device")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundColor(Self.menuTextColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
+            Text(audioManager.currentInputDevice?.name ?? "No device")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundColor(Self.menuTextColor)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
 
             Divider()
 
