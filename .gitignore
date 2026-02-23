@@ -119,3 +119,7 @@ Temporary Items
 
 # VSCode
 .vscode/
+
+# Build
+*.app
+*.zip

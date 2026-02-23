@@ -5,8 +5,8 @@
 //  Created by Austin Cooper on 12/2/25.
 //
 
-import SwiftUI
 import AppKit
+import SwiftUI
 
 @main
 struct AudioDeviceSwitcherApp: App {
@@ -20,7 +20,7 @@ struct AudioDeviceSwitcherApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("Audio Device Switcher", systemImage: "speaker.wave.3") {
+        MenuBarExtra("Audio Device Switcher", systemImage: "cable.coaxial") {
             MenuBarView(audioManager: audioManager)
                 .onAppear {
                     // Only initialize once

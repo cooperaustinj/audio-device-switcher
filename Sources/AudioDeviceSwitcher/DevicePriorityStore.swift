@@ -69,21 +69,121 @@ class DevicePriorityStore {
     }
     
     // MARK: - Hidden Device Management
-    
-    func isHidden(deviceID: String) -> Bool {
-        let hiddenDevices = getHiddenDevices()
-        return hiddenDevices.contains(deviceID)
+
+    private func compositeKey(deviceID: String, type: DeviceType) -> String {
+        return "\(deviceID):\(type.rawValue)"
+    }
+
+    private func normalizeDeviceName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.replacingOccurrences(
+            of: "\\s+",
+            with: " ",
+            options: .regularExpression
+        ).lowercased()
+    }
+
+    private func duplicateGroupKey(name: String, type: DeviceType) -> String {
+        return "\(type.rawValue)|\(normalizeDeviceName(name))"
+    }
+
+    private func duplicateGroupKey(for device: AudioDevice) -> String {
+        return duplicateGroupKey(
+            name: device.name,
+            type: device.type
+        )
+    }
+
+    private func duplicateGroupKey(for metadata: DeviceMetadata) -> String {
+        return duplicateGroupKey(
+            name: metadata.name,
+            type: metadata.type
+        )
+    }
+
+    private func relatedDeviceIDs(deviceID: String, type: DeviceType) -> [String] {
+        let allMetadata = getAllKnownDevices()
+        guard let target = allMetadata.first(where: { $0.deviceID == deviceID && $0.type == type }) else {
+            return [deviceID]
+        }
+
+        let targetKey = duplicateGroupKey(for: target)
+        let related = allMetadata.compactMap { metadata -> String? in
+            guard metadata.type == type,
+                  duplicateGroupKey(for: metadata) == targetKey else {
+                return nil
+            }
+            return metadata.deviceID
+        }
+
+        var allIDs = Set(related)
+        allIDs.insert(deviceID)
+        return Array(allIDs)
+    }
+
+    private func deduplicateDevices(_ devices: [AudioDevice], for type: DeviceType, priorities: [String]) -> [AudioDevice] {
+        var groupedDevices: [String: [AudioDevice]] = [:]
+        var groupOrder: [String] = []
+        let priorityIndices = Dictionary(uniqueKeysWithValues: priorities.enumerated().map { ($1, $0) })
+
+        for device in devices where device.type == type {
+            let key = duplicateGroupKey(for: device)
+            if groupedDevices[key] == nil {
+                groupOrder.append(key)
+            }
+            groupedDevices[key, default: []].append(device)
+        }
+
+        return groupOrder.compactMap { key in
+            guard let group = groupedDevices[key], !group.isEmpty else {
+                return nil
+            }
+
+            let canonical = group.min { lhs, rhs in
+                let lhsPriority = priorityIndices[lhs.id] ?? Int.max
+                let rhsPriority = priorityIndices[rhs.id] ?? Int.max
+                if lhsPriority != rhsPriority {
+                    return lhsPriority < rhsPriority
+                }
+
+                if lhs.isConnected != rhs.isConnected {
+                    return lhs.isConnected && !rhs.isConnected
+                }
+
+                return lhs.id < rhs.id
+            }
+
+            guard var merged = canonical else {
+                return nil
+            }
+
+            merged.isConnected = group.contains(where: { $0.isConnected })
+            merged.isHidden = group.contains(where: { isHidden(deviceID: $0.id, type: type) || $0.isHidden })
+            return merged
+        }
     }
     
-    func hideDevice(_ deviceID: String) {
+    func isHidden(deviceID: String, type: DeviceType) -> Bool {
+        let hiddenDevices = getHiddenDevices()
+        let key = compositeKey(deviceID: deviceID, type: type)
+        return hiddenDevices.contains(key)
+    }
+    
+    func hideDevice(_ deviceID: String, type: DeviceType) {
         var hiddenDevices = getHiddenDevices()
-        hiddenDevices.insert(deviceID)
+        for id in relatedDeviceIDs(deviceID: deviceID, type: type) {
+            let key = compositeKey(deviceID: id, type: type)
+            hiddenDevices.insert(key)
+        }
         userDefaults.set(Array(hiddenDevices), forKey: hiddenDevicesKey)
     }
-    
-    func unhideDevice(_ deviceID: String) {
+
+    func unhideDevice(_ deviceID: String, type: DeviceType) {
         var hiddenDevices = getHiddenDevices()
-        hiddenDevices.remove(deviceID)
+        for id in relatedDeviceIDs(deviceID: deviceID, type: type) {
+            let key = compositeKey(deviceID: id, type: type)
+            hiddenDevices.remove(key)
+        }
         userDefaults.set(Array(hiddenDevices), forKey: hiddenDevicesKey)
     }
     
@@ -95,17 +195,26 @@ class DevicePriorityStore {
     // MARK: - Device Deletion
 
     func deleteDevice(_ deviceID: String, for type: DeviceType) {
-        // Remove from priority list
-        removeDeviceFromPriority(deviceID, for: type)
+        let relatedIDs = relatedDeviceIDs(deviceID: deviceID, type: type)
 
-        // Remove from hidden devices
+        // Remove all related IDs from priority list
+        var priorities = getPriorityOrder(for: type)
+        priorities.removeAll { relatedIDs.contains($0) }
+        setPriorityOrder(priorities, for: type)
+
+        // Remove all related IDs from hidden devices (for this specific type)
         var hiddenDevices = getHiddenDevices()
-        hiddenDevices.remove(deviceID)
+        for id in relatedIDs {
+            let key = compositeKey(deviceID: id, type: type)
+            hiddenDevices.remove(key)
+        }
         userDefaults.set(Array(hiddenDevices), forKey: hiddenDevicesKey)
 
-        // Remove from device history
+        // Remove all related IDs from device history
         var history = getDeviceHistory()
-        history.removeValue(forKey: deviceID)
+        for id in relatedIDs {
+            history.removeValue(forKey: id)
+        }
         userDefaults.set(history, forKey: deviceHistoryKey)
     }
 
@@ -146,11 +255,15 @@ class DevicePriorityStore {
     
     func getHighestPriorityDevice(availableDevices: [AudioDevice], for type: DeviceType) -> AudioDevice? {
         let priorities = getPriorityOrder(for: type)
-        let hiddenDevices = getHiddenDevices()
+        let deduplicatedDevices = deduplicateDevices(
+            availableDevices,
+            for: type,
+            priorities: priorities
+        )
 
-        // Filter out hidden devices
-        let visibleDevices = availableDevices.filter {
-            !hiddenDevices.contains($0.id)
+        // Filter out hidden devices (checking with device type)
+        let visibleDevices = deduplicatedDevices.filter {
+            !$0.isHidden
         }
 
         // Find first device in priority order that is available and connected
@@ -168,14 +281,13 @@ class DevicePriorityStore {
 
     func getAllDevices(connectedDevices: [AudioDevice], for type: DeviceType) -> [AudioDevice] {
         let priorities = getPriorityOrder(for: type)
-        let hiddenDevices = getHiddenDevices()
         let allMetadata = getAllKnownDevices()
 
         // Create lookup dictionary for connected devices
         var connectedDict: [String: AudioDevice] = [:]
         for device in connectedDevices {
             var updatedDevice = device
-            updatedDevice.isHidden = hiddenDevices.contains(device.id)
+            updatedDevice.isHidden = isHidden(deviceID: device.id, type: device.type)
             connectedDict[device.id] = updatedDevice
 
             // Update device history
@@ -195,7 +307,7 @@ class DevicePriorityStore {
                     name: metadata.name,
                     type: metadata.type,
                     isConnected: false,
-                    isHidden: hiddenDevices.contains(metadata.deviceID),
+                    isHidden: isHidden(deviceID: metadata.deviceID, type: metadata.type),
                     transportType: metadata.transportType
                 )
                 deviceDict[metadata.deviceID] = disconnectedDevice
@@ -203,19 +315,13 @@ class DevicePriorityStore {
         }
 
         // Build ordered list based on priorities
-        // IMPORTANT: Enabled devices come first, then disabled devices
-        var enabledDevices: [AudioDevice] = []
-        var disabledDevices: [AudioDevice] = []
+        var orderedDevices: [AudioDevice] = []
         var seenIDs = Set<String>()
 
-        // Add devices in priority order, separating enabled and disabled
+        // Add devices in priority order
         for deviceID in priorities {
             if let device = deviceDict[deviceID] {
-                if device.isHidden {
-                    disabledDevices.append(device)
-                } else {
-                    enabledDevices.append(device)
-                }
+                orderedDevices.append(device)
                 seenIDs.insert(deviceID)
             }
         }
@@ -224,12 +330,8 @@ class DevicePriorityStore {
         for device in connectedDevices {
             if !seenIDs.contains(device.id) {
                 var newDevice = device
-                newDevice.isHidden = hiddenDevices.contains(device.id)
-                if newDevice.isHidden {
-                    disabledDevices.append(newDevice)
-                } else {
-                    enabledDevices.append(newDevice)
-                }
+                newDevice.isHidden = isHidden(deviceID: device.id, type: device.type)
+                orderedDevices.append(newDevice)
                 seenIDs.insert(device.id)
             }
         }
@@ -237,13 +339,17 @@ class DevicePriorityStore {
         // Add any historical disconnected devices not yet seen
         for (deviceID, device) in deviceDict {
             if !seenIDs.contains(deviceID) {
-                if device.isHidden {
-                    disabledDevices.append(device)
-                } else {
-                    enabledDevices.append(device)
-                }
+                orderedDevices.append(device)
             }
         }
+
+        let deduplicatedOrderedDevices = deduplicateDevices(
+            orderedDevices,
+            for: type,
+            priorities: priorities
+        )
+        let enabledDevices = deduplicatedOrderedDevices.filter { !$0.isHidden }
+        let disabledDevices = deduplicatedOrderedDevices.filter { $0.isHidden }
 
         // Return enabled devices first, then disabled devices
         return enabledDevices + disabledDevices
@@ -255,4 +361,3 @@ class DevicePriorityStore {
         return getAllDevices(connectedDevices: devices, for: type)
     }
 }
-

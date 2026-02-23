@@ -77,9 +77,9 @@ class SettingsViewModel: ObservableObject {
 
     func toggleDeviceEnabled(_ device: AudioDevice) {
         if device.isHidden {
-            priorityStore.unhideDevice(device.id)
+            priorityStore.unhideDevice(device.id, type: device.type)
         } else {
-            priorityStore.hideDevice(device.id)
+            priorityStore.hideDevice(device.id, type: device.type)
         }
         refreshDevices()
         // Notify that priority changed to trigger automatic switching
@@ -87,14 +87,14 @@ class SettingsViewModel: ObservableObject {
     }
 
     func enableDevice(_ device: AudioDevice) {
-        priorityStore.unhideDevice(device.id)
+        priorityStore.unhideDevice(device.id, type: device.type)
         refreshDevices()
         // Notify that priority changed to trigger automatic switching
         NotificationCenter.default.post(name: .devicePriorityChanged, object: device.type)
     }
 
     func disableDevice(_ device: AudioDevice) {
-        priorityStore.hideDevice(device.id)
+        priorityStore.hideDevice(device.id, type: device.type)
         refreshDevices()
         // Notify that priority changed to trigger automatic switching
         NotificationCenter.default.post(name: .devicePriorityChanged, object: device.type)

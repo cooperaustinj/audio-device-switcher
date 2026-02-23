@@ -160,9 +160,7 @@ class DeviceSwitchController: ObservableObject {
             
             // If current device is hidden or not highest priority, switch
             if let current = currentDevice {
-                let hiddenDevices = self.priorityStore.getHiddenDevices()
-
-                if hiddenDevices.contains(current.id) {
+                if self.priorityStore.isHidden(deviceID: current.id, type: type) {
                     // Current device is disabled, switch away
                     self.switchToHighestPriorityDevice(type: type)
                     return
